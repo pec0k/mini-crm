@@ -82,6 +82,7 @@ let refreshing: Promise<boolean> | null = null;
 
 /** Обновляет access-токен по refresh-cookie. Параллельные вызовы делят один запрос. */
 export function refreshSession(): Promise<boolean> {
+  if (import.meta.env.VITE_DEMO) return Promise.resolve(true);
   refreshing ??= (async () => {
     try {
       const res = await fetch("/api/auth/refresh", { method: "POST", credentials: "same-origin" });
@@ -119,7 +120,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (await parse(res)) as T;
 }
 
-export const api = {
+const realApi = {
   register: (email: string, name: string, password: string) =>
     request<User>("POST", "/auth/register", { email, name, password }),
   login: async (email: string, password: string) => {
@@ -170,3 +171,8 @@ export const api = {
   setWebhook: (url: string | null, regenerateSecret = false) =>
     request<Webhook>("PUT", "/webhook", { url, regenerate_secret: regenerateSecret }),
 };
+
+import * as demo from "./demoApi";
+
+/** Сборка с VITE_DEMO=1 (GitHub Pages) работает без сервера на данных в браузере. */
+export const api: typeof realApi = import.meta.env.VITE_DEMO ? (demo.demoApi as unknown as typeof realApi) : realApi;

@@ -1,5 +1,7 @@
 # Mini CRM — канбан-доска сделок
 
+**[Живое демо →](https://pec0k.github.io/mini-crm/)** (без сервера: данные хранятся в вашем браузере, вход автоматический)
+
 Учебно-демонстрационный проект для портфолио: небольшая CRM с воронкой продаж. Это не продукт и не реальная система: данные в seed-скрипте вымышленные, пользователей и метрик нет.
 
 *English (short):* a small portfolio CRM — FastAPI + SQLAlchemy 2 + Pydantic v2 backend with JWT auth, React 18 + TypeScript + Vite frontend with a drag-and-drop kanban board, clients list and a funnel report (pure SVG). 19 pytest and 14 Vitest tests, Docker, GitHub Actions CI. Demo/educational project, see "Ограничения" below.
