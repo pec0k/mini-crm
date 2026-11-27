@@ -1,0 +1,32 @@
+services:
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/crm.db}
+      SECRET_KEY: ${SECRET_KEY:?задайте SECRET_KEY в .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+    volumes:
+      - crm-data:/data
+    ports:
+      - "8202:8202"
+
+  frontend:
+    build: ./frontend
+    depends_on: [backend]
+    ports:
+      - "8080:80"
+
+  # Необязательно: docker compose --profile postgres up, DATABASE_URL=postgresql://crm:crm@db:5432/crm
+  db:
+    image: postgres:16-alpine
+    profiles: [postgres]
+    environment:
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: crm
+      POSTGRES_DB: crm
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+
+volumes:
+  crm-data:
+  pg-data:
