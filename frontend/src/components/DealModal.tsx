@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import { parseAmount } from "../lib";
+import Modal from "./Modal";
+import { ErrorBanner, errText } from "./ui";
 import { STAGES, STAGE_LABELS, type Client, type Comment, type Deal, type Stage, type Task } from "../types";
 
 interface Props {
@@ -37,10 +39,10 @@ export default function DealModal({ deal, onClose, onSaved }: Props) {
     try {
       if (deal) await api.updateDeal(deal.id, { title, amount: parsed, client_id: clientId });
       else await api.createDeal({ title, amount: parsed, client_id: clientId, stage });
-      if (deal && stage !== deal.stage) await api.changeStage(deal.id, stage);
+      if (deal && stage !== deal.stage) await api.moveDeal(deal.id, stage);
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка");
+      setError(errText(err));
     }
   }
 
@@ -50,30 +52,37 @@ export default function DealModal({ deal, onClose, onSaved }: Props) {
       await api.deleteDeal(deal.id);
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка");
+      setError(errText(err));
     }
   }
 
   async function addTask(e: FormEvent) {
     e.preventDefault();
     if (!deal || !newTask.trim()) return;
-    const t = await api.createTask(deal.id, newTask.trim());
-    setTasks([...tasks, t]);
-    setNewTask("");
+    try {
+      const t = await api.createTask(deal.id, newTask.trim());
+      setTasks([...tasks, t]);
+      setNewTask("");
+    } catch (err) {
+      setError(errText(err));
+    }
   }
 
   async function addComment(e: FormEvent) {
     e.preventDefault();
     if (!deal || !newComment.trim()) return;
-    const c = await api.createComment(deal.id, newComment.trim());
-    setComments([...comments, c]);
-    setNewComment("");
+    try {
+      const c = await api.createComment(deal.id, newComment.trim());
+      setComments([...comments, c]);
+      setNewComment("");
+    } catch (err) {
+      setError(errText(err));
+    }
   }
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal card" onClick={(e) => e.stopPropagation()}>
-        <h2>{deal ? "Сделка" : "Новая сделка"}</h2>
+    <Modal title={deal ? "Сделка" : "Новая сделка"} onClose={onClose}>
+      <div>
         <form onSubmit={save}>
           <label>
             Название
@@ -104,7 +113,7 @@ export default function DealModal({ deal, onClose, onSaved }: Props) {
               ))}
             </select>
           </label>
-          {error && <p className="error">{error}</p>}
+          <ErrorBanner message={error} />
           <div className="row">
             <button className="btn primary">Сохранить</button>
             <button type="button" className="btn ghost" onClick={onClose}>
@@ -121,6 +130,7 @@ export default function DealModal({ deal, onClose, onSaved }: Props) {
         {deal && (
           <>
             <h3>Задачи</h3>
+            {tasks.length === 0 && <p className="muted">Задач пока нет</p>}
             <ul className="plain">
               {tasks.map((t) => (
                 <li key={t.id}>
@@ -129,8 +139,12 @@ export default function DealModal({ deal, onClose, onSaved }: Props) {
                       type="checkbox"
                       checked={t.done}
                       onChange={async (e) => {
-                        const u = await api.toggleTask(deal.id, t.id, e.target.checked);
-                        setTasks(tasks.map((x) => (x.id === u.id ? u : x)));
+                        try {
+                          const u = await api.toggleTask(deal.id, t.id, e.target.checked);
+                          setTasks(tasks.map((x) => (x.id === u.id ? u : x)));
+                        } catch (err) {
+                          setError(errText(err));
+                        }
                       }}
                     />
                     <span className={t.done ? "done" : ""}>{t.title}</span>
@@ -139,11 +153,12 @@ export default function DealModal({ deal, onClose, onSaved }: Props) {
               ))}
             </ul>
             <form className="row" onSubmit={addTask}>
-              <input value={newTask} onChange={(e) => setNewTask(e.target.value)} placeholder="Новая задача" />
+              <input aria-label="Новая задача" value={newTask} onChange={(e) => setNewTask(e.target.value)} placeholder="Новая задача" />
               <button className="btn">Добавить</button>
             </form>
 
             <h3>Комментарии</h3>
+            {comments.length === 0 && <p className="muted">Комментариев пока нет</p>}
             <ul className="plain">
               {comments.map((c) => (
                 <li key={c.id}>
@@ -152,12 +167,12 @@ export default function DealModal({ deal, onClose, onSaved }: Props) {
               ))}
             </ul>
             <form className="row" onSubmit={addComment}>
-              <input value={newComment} onChange={(e) => setNewComment(e.target.value)} placeholder="Комментарий" />
+              <input aria-label="Новый комментарий" value={newComment} onChange={(e) => setNewComment(e.target.value)} placeholder="Комментарий" />
               <button className="btn">Отправить</button>
             </form>
           </>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }

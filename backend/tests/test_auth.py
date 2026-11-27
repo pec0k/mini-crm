@@ -29,3 +29,10 @@ def test_wrong_password(client):
 def test_protected_requires_token(client):
     assert client.get("/api/clients").status_code == 401
     assert client.get("/api/clients", headers={"Authorization": "Bearer garbage"}).status_code == 401
+
+
+def test_access_token_cannot_be_garbage_signed(client):
+    import jwt
+
+    forged = jwt.encode({"sub": "1", "typ": "access"}, "x" * 40, algorithm="HS256")
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {forged}"}).status_code == 401

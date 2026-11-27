@@ -11,9 +11,15 @@ class Base(DeclarativeBase):
     pass
 
 
-def make_engine(url: str):
+def normalize_url(url: str) -> str:
+    """postgresql:// -> postgresql+psycopg:// (драйвер psycopg 3)."""
     if url.startswith("postgresql://"):
-        url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+        return url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return url
+
+
+def make_engine(url: str):
+    url = normalize_url(url)
     if url.startswith("sqlite"):
         kwargs: dict = {"connect_args": {"check_same_thread": False}}
         if ":memory:" in url:

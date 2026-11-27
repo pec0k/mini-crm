@@ -1,62 +1,98 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, setUnauthorizedHandler, tokenStore } from "./api";
+import { api, refreshSession, setUnauthorizedHandler } from "./api";
 import Board from "./components/Board";
 import Clients from "./components/Clients";
+import Integrations from "./components/Integrations";
 import Login from "./components/Login";
 import Report from "./components/Report";
+import ThemeToggle from "./components/ThemeToggle";
 import type { User } from "./types";
 
-type Tab = "board" | "clients" | "report";
+type Tab = "board" | "clients" | "report" | "integrations";
 const TABS: { id: Tab; label: string }[] = [
   { id: "board", label: "Сделки" },
   { id: "clients", label: "Клиенты" },
   { id: "report", label: "Отчёт" },
+  { id: "integrations", label: "Интеграции" },
 ];
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [checking, setChecking] = useState(() => tokenStore.get() !== null);
+  const [checking, setChecking] = useState(true);
   const [tab, setTab] = useState<Tab>("board");
 
   const logout = useCallback(() => {
-    tokenStore.clear();
+    void api.logout();
     setUser(null);
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(logout);
-    if (!tokenStore.get()) return;
-    api
-      .me()
-      .then(setUser)
-      .catch(() => tokenStore.clear())
-      .finally(() => setChecking(false));
-  }, [logout]);
+    setUnauthorizedHandler(() => setUser(null));
+    // Восстанавливаем сессию по refresh-cookie (если она есть)
+    let cancelled = false;
+    (async () => {
+      if (await refreshSession()) {
+        try {
+          const me = await api.me();
+          if (!cancelled) setUser(me);
+        } catch {
+          /* остаёмся на экране входа */
+        }
+      }
+      if (!cancelled) setChecking(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  if (checking) return <p className="center muted">Загрузка…</p>;
-  if (!user) return <Login onLogin={setUser} />;
+  if (checking)
+    return (
+      <p className="center muted" role="status">
+        Загрузка…
+      </p>
+    );
+  if (!user)
+    return (
+      <>
+        <div className="floating-theme">
+          <ThemeToggle />
+        </div>
+        <Login onLogin={setUser} />
+      </>
+    );
 
   return (
     <div className="app">
+      <a href="#content" className="skip-link">
+        Перейти к содержимому
+      </a>
       <header className="topbar">
         <strong className="brand">Mini CRM</strong>
-        <nav>
+        <nav aria-label="Разделы">
           {TABS.map((t) => (
-            <button key={t.id} className={tab === t.id ? "tab active" : "tab"} onClick={() => setTab(t.id)}>
+            <button
+              key={t.id}
+              className={tab === t.id ? "tab active" : "tab"}
+              aria-current={tab === t.id ? "page" : undefined}
+              onClick={() => setTab(t.id)}
+            >
               {t.label}
             </button>
           ))}
         </nav>
         <span className="spacer" />
         <span className="muted user">{user.name}</span>
+        <ThemeToggle />
         <button className="btn ghost" onClick={logout}>
           Выйти
         </button>
       </header>
-      <main>
+      <main id="content" tabIndex={-1}>
         {tab === "board" && <Board />}
         {tab === "clients" && <Clients />}
         {tab === "report" && <Report />}
+        {tab === "integrations" && <Integrations />}
       </main>
     </div>
   );

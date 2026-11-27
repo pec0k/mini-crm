@@ -1,11 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, or_, select
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..csvio import MAX_BYTES, CsvError, export_csv, parse_import
 from ..database import get_db
 from ..deps import current_user
 from ..models import Client, User
-from ..schemas import ClientCreate, ClientOut, ClientUpdate, Page
+from ..schemas import ClientCreate, ClientOut, ClientUpdate, Detail, ImportResult, Page
+from ..textnorm import like_pattern
 
 router = APIRouter(prefix="/api/clients", tags=["clients"])
 
@@ -26,12 +28,43 @@ def list_clients(
     user: User = Depends(current_user),
 ):
     stmt = select(Client).where(Client.owner_id == user.id)
-    if q:
-        like = f"%{q}%"
-        stmt = stmt.where(or_(Client.name.ilike(like), Client.company.ilike(like), Client.email.ilike(like)))
+    if q:  # поиск по нормализованному полю: работает без учёта регистра и для кириллицы в SQLite и PostgreSQL
+        stmt = stmt.where(Client.search.like(like_pattern(q), escape="\\"))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     items = db.scalars(stmt.order_by(Client.name).offset((page - 1) * page_size).limit(page_size)).all()
     return Page(items=items, total=total, page=page, page_size=page_size)
+
+
+@router.get("/export.csv", response_class=Response, responses={200: {"content": {"text/csv": {}}}})
+def export_clients(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Выгрузка всех клиентов в CSV (UTF-8 с BOM, колонки name,company,email,phone)."""
+    rows = db.scalars(select(Client).where(Client.owner_id == user.id).order_by(Client.name, Client.id))
+    body = "\ufeff" + export_csv(rows)
+    return Response(
+        body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="clients.csv"'},
+    )
+
+
+@router.post("/import", response_model=ImportResult, responses={400: {"model": Detail}})
+def import_clients(
+    file: UploadFile = File(description="CSV, UTF-8, заголовок name,company,email,phone"),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    """Загрузка клиентов из CSV. Дубликаты по email пропускаются, некорректные строки попадают в отчёт."""
+    raw = file.file.read(MAX_BYTES + 1)
+    existing = {
+        e.lower() for e in db.scalars(select(Client.email).where(Client.owner_id == user.id, Client.email.is_not(None)))
+    }
+    try:
+        rows, result = parse_import(raw, existing)
+    except CsvError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
+    db.add_all(Client(owner_id=user.id, **r) for r in rows)
+    db.commit()
+    return result
 
 
 @router.post("", response_model=ClientOut, status_code=status.HTTP_201_CREATED)

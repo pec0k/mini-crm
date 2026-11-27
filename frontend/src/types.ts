@@ -33,6 +33,8 @@ export interface Deal {
   /** Decimal приходит строкой, например "1000.50" */
   amount: string;
   stage: Stage;
+  /** Порядок внутри колонки, 0 — сверху */
+  position: number;
   client_id: number;
   client_name: string;
   created_at: string;
@@ -81,4 +83,15 @@ export interface FunnelReport {
   open_amount: string;
   won_amount: string;
   win_rate: number | null;
+}
+
+export interface ImportResult {
+  created: number;
+  skipped: number;
+  errors: { row: number; message: string }[];
+}
+
+export interface Webhook {
+  url: string | null;
+  secret: string | null;
 }

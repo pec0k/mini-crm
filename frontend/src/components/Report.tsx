@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { barPercents, formatMoney, formatRate } from "../lib";
+import { ErrorBanner, Skeleton } from "./ui";
 import { STAGE_LABELS, type FunnelReport } from "../types";
 
 function Bars({ title, report, k, money }: { title: string; report: FunnelReport; k: "count" | "total_amount"; money?: boolean }) {
@@ -35,8 +36,8 @@ export default function Report() {
     api.funnel().then(setReport).catch((e: Error) => setError(e.message));
   }, []);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!report) return <p className="muted">Загрузка…</p>;
+  if (error) return <ErrorBanner message={error} />;
+  if (!report) return <Skeleton lines={4} label="Загрузка отчёта" />;
 
   return (
     <>
@@ -59,6 +60,7 @@ export default function Report() {
           <strong>{formatRate(report.win_rate)}</strong>
         </div>
       </div>
+      {report.total_deals === 0 && <p className="muted">Сделок пока нет, графики появятся после первых сделок.</p>}
       <div className="charts">
         <Bars title="Количество сделок" report={report} k="count" />
         <Bars title="Сумма по стадиям" report={report} k="total_amount" money />

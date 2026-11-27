@@ -5,11 +5,15 @@
 """
 
 import random
+from collections import Counter
 from decimal import Decimal
+from pathlib import Path
 
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import select
 
-from app.database import Base, SessionLocal, engine
+from app.database import SessionLocal
 from app.models import Client, Comment, Deal, Stage, Task, User
 from app.security import hash_password
 
@@ -43,7 +47,7 @@ DEALS = [
 
 
 def main() -> None:
-    Base.metadata.create_all(engine)
+    command.upgrade(Config(str(Path(__file__).parent / "alembic.ini")), "head")  # схема через миграции
     rnd = random.Random(42)
     with SessionLocal() as db:
         if db.scalar(select(User).where(User.email == DEMO_EMAIL)):
@@ -59,14 +63,18 @@ def main() -> None:
         db.add_all(clients)
         db.flush()
         stages = list(Stage)
+        in_column: Counter[Stage] = Counter()
         for i, (title, amount) in enumerate(DEALS):
+            stage = stages[rnd.randrange(len(stages))] if i >= len(stages) else stages[i]
             deal = Deal(
                 owner_id=user.id,
+                position=in_column[stage],
                 client_id=clients[i % len(clients)].id,
                 title=title,
                 amount=Decimal(amount),
-                stage=stages[rnd.randrange(len(stages))] if i >= len(stages) else stages[i],
+                stage=stage,
             )
+            in_column[stage] += 1
             db.add(deal)
             db.flush()
             db.add(Task(deal_id=deal.id, title="Связаться с клиентом"))

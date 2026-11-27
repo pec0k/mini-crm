@@ -1,9 +1,11 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
+from .. import webhooks
 from ..database import get_db
 from ..deps import current_user
 from ..models import Comment, Deal, Stage, Task, User
@@ -19,6 +21,8 @@ from ..schemas import (
     TaskOut,
     TaskUpdate,
 )
+from ..services import place_deal
+from ..textnorm import like_pattern
 from .clients import get_owned as get_owned_client
 
 router = APIRouter(prefix="/api/deals", tags=["deals"])
@@ -30,6 +34,7 @@ def to_out(deal: Deal) -> DealOut:
         title=deal.title,
         amount=deal.amount,
         stage=deal.stage,
+        position=deal.position,
         client_id=deal.client_id,
         client_name=deal.client.name,
         created_at=deal.created_at,
@@ -62,7 +67,7 @@ def list_deals(
     if client_id:
         stmt = stmt.where(Deal.client_id == client_id)
     if q:
-        stmt = stmt.where(Deal.title.ilike(f"%{q}%"))
+        stmt = stmt.where(Deal.search.like(like_pattern(q), escape="\\"))
     if min_amount is not None:
         stmt = stmt.where(Deal.amount >= min_amount)
     if max_amount is not None:
@@ -70,7 +75,7 @@ def list_deals(
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(
         stmt.options(joinedload(Deal.client))
-        .order_by(Deal.updated_at.desc(), Deal.id.desc())
+        .order_by(Deal.position, Deal.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
@@ -80,7 +85,8 @@ def list_deals(
 @router.post("", response_model=DealOut, status_code=status.HTTP_201_CREATED)
 def create_deal(data: DealCreate, db: Session = Depends(get_db), user: User = Depends(current_user)):
     get_owned_client(db, user, data.client_id)
-    deal = Deal(**data.model_dump(), owner_id=user.id)
+    last = db.scalar(select(func.max(Deal.position)).where(Deal.owner_id == user.id, Deal.stage == data.stage))
+    deal = Deal(**data.model_dump(), owner_id=user.id, position=0 if last is None else last + 1)
     db.add(deal)
     db.commit()
     return to_out(deal)
@@ -106,11 +112,36 @@ def update_deal(deal_id: int, data: DealUpdate, db: Session = Depends(get_db), u
 
 
 @router.patch("/{deal_id}/stage", response_model=DealOut)
-def change_stage(deal_id: int, data: StageChange, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def change_stage(
+    deal_id: int,
+    data: StageChange,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    """Перемещает сделку между колонками и/или внутри колонки (поле position).
+
+    При смене стадии, если у пользователя настроен вебхук, уходит событие `deal.stage_changed`.
+    """
     deal = get_owned(db, user, deal_id)
-    deal.stage = data.stage
+    old = place_deal(db, deal, data.stage, data.position)
     db.commit()
     db.refresh(deal)
+    if old != deal.stage and user.webhook_url and user.webhook_secret:
+        payload = {
+            "event": "deal.stage_changed",
+            "timestamp": datetime.now(UTC).isoformat(),
+            "from_stage": old.value,
+            "to_stage": deal.stage.value,
+            "deal": {
+                "id": deal.id,
+                "title": deal.title,
+                "amount": str(deal.amount),
+                "client_id": deal.client_id,
+                "client_name": deal.client.name,
+            },
+        }
+        background.add_task(webhooks.deliver, user.webhook_url, user.webhook_secret, payload)
     return to_out(deal)
 
 

@@ -9,3 +9,6 @@ ignore = ["B008", "UP042", "UP046"]  # B008: Depends() — штатный при
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]
